@@ -1,50 +1,40 @@
-import React, { useState, useCallback } from 'react';
-import {
-    View,
-    Text,
-    FlatList,
-    StyleSheet,
-    RefreshControl,
-    TextInput,
-    TouchableOpacity,
-    ActivityIndicator,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useCallback, useMemo } from 'react';
+import { View, Text, FlatList, StyleSheet, RefreshControl, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
 import { api } from '../services/api';
-import { BottleCard } from '../components/BottleCard';
-import { colors, spacing, fontSize, borderRadius } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
+import { BottleTag } from '../components/BottleTag';
+import { Screen, ScreenHeader, ChipRow, EmptyState, LoadingState } from '../components/ui';
+import { useIsOffline } from '../services/offline';
 import type { RootStackParamList, Bottle, InventoryStatus } from '../types';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
-const STATUS_OPTIONS: { key: InventoryStatus; label: string }[] = [
-    { key: 'current', label: 'Current' },
-    { key: 'past', label: 'Past' },
-    { key: 'all', label: 'All' },
+const STATUS_OPTIONS: { value: InventoryStatus; label: string }[] = [
+    { value: 'current', label: 'Current' },
+    { value: 'past', label: 'Past' },
+    { value: 'all', label: 'All' },
 ];
 
 export function CellarScreen() {
     const navigation = useNavigation<NavigationProp>();
+    const theme = useTheme();
+    const { c, t, space } = theme;
+    const styles = useMemo(() => makeStyles(theme), [theme]);
+    const offline = useIsOffline();
+
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState<InventoryStatus>('current');
     const [page, setPage] = useState(1);
 
-    // Fetch inventory
-    const {
-        data,
-        isLoading,
-        isRefetching,
-        refetch,
-        isFetchingNextPage,
-    } = useQuery({
+    const { data, isLoading, isRefetching, refetch, isFetchingNextPage } = useQuery({
         queryKey: ['inventory', page, status, search],
         queryFn: () => api.getInventory(page, { status, search: search.trim() }),
-        staleTime: 1000 * 60, // 1 minute
+        staleTime: 1000 * 60,
     });
 
     const handleRefresh = useCallback(() => {
@@ -52,272 +42,181 @@ export function CellarScreen() {
         refetch();
     }, [refetch]);
 
-    const handleBottlePress = useCallback((bottle: Bottle) => {
-        navigation.navigate('BottleDetail', { bottleId: bottle.bottle_id });
-    }, [navigation]);
+    const handleBottlePress = useCallback(
+        (bottle: Bottle) => navigation.navigate('BottleDetail', { bottleId: bottle.bottle_id }),
+        [navigation]
+    );
 
-    const handleAddPress = useCallback(() => {
-        navigation.navigate('AddBottle');
-    }, [navigation]);
+    const handleAddPress = useCallback(() => navigation.navigate('AddBottle'), [navigation]);
 
-    const renderBottle = useCallback(({ item }: { item: Bottle }) => (
-        <View style={styles.cardContainer}>
-            <BottleCard
-                bottle={item}
-                onPress={() => handleBottlePress(item)}
-            />
-        </View>
-    ), [handleBottlePress]);
+    // Single column instead of a 2-up grid. A grid cell has no room for the rack
+    // code AND the maturity bar AND the producer — and those are exactly what
+    // makes this a cellar manager rather than a photo album.
+    const renderBottle = useCallback(
+        ({ item }: { item: Bottle }) => (
+            <BottleTag bottle={item} onPress={() => handleBottlePress(item)} />
+        ),
+        [handleBottlePress]
+    );
 
     const renderHeader = () => (
-        <View style={styles.header}>
-            {/* Search bar */}
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color={colors.gray} style={styles.searchIcon} />
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search wines..."
-                    placeholderTextColor={colors.gray}
-                    value={search}
-                    onChangeText={setSearch}
-                    returnKeyType="search"
-                    onSubmitEditing={handleRefresh}
-                />
+        <View style={{ gap: space.md, marginBottom: space.md }}>
+            <View style={styles.searchBar}>
+                <Ionicons name="search" size={18} color={c.textFaint} />
+                <View style={styles.searchInputWrap}>
+                    <SearchInput value={search} onChange={setSearch} onSubmit={handleRefresh} />
+                </View>
                 {search.length > 0 && (
-                    <TouchableOpacity onPress={() => { setSearch(''); handleRefresh(); }}>
-                        <Ionicons name="close-circle" size={20} color={colors.gray} />
-                    </TouchableOpacity>
+                    <Pressable
+                        onPress={() => {
+                            setSearch('');
+                            handleRefresh();
+                        }}
+                        hitSlop={8}
+                    >
+                        <Ionicons name="close-circle" size={18} color={c.textFaint} />
+                    </Pressable>
                 )}
             </View>
 
-            {/* Status filter tabs */}
-            <View style={styles.tabsContainer}>
-                {STATUS_OPTIONS.map((option) => (
-                    <TouchableOpacity
-                        key={option.key}
-                        style={[
-                            styles.tab,
-                            status === option.key && styles.tabActive,
-                        ]}
-                        onPress={() => {
-                            setStatus(option.key);
-                            setPage(1);
-                        }}
-                    >
-                        <Text style={[
-                            styles.tabText,
-                            status === option.key && styles.tabTextActive,
-                        ]}>
-                            {option.label}
-                        </Text>
-                    </TouchableOpacity>
-                ))}
-            </View>
-
-            {/* Stats */}
-            {data && (
-                <Text style={styles.statsText}>
-                    {data.total} {data.total === 1 ? 'bottle' : 'bottles'}
-                </Text>
-            )}
+            <ChipRow
+                options={STATUS_OPTIONS}
+                selected={status}
+                onSelect={(v) => {
+                    if (!v) return;
+                    setStatus(v as InventoryStatus);
+                    setPage(1);
+                }}
+            />
         </View>
     );
-
-    const renderEmpty = () => (
-        <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>🍷</Text>
-            <Text style={styles.emptyTitle}>
-                {search ? 'No wines found' : 'Your cellar is empty'}
-            </Text>
-            <Text style={styles.emptySubtitle}>
-                {search
-                    ? 'Try a different search term'
-                    : 'Add your first bottle to get started'}
-            </Text>
-            {!search && (
-                <TouchableOpacity style={styles.emptyButton} onPress={handleAddPress}>
-                    <Text style={styles.emptyButtonText}>Add Bottle</Text>
-                </TouchableOpacity>
-            )}
-        </View>
-    );
-
-    const renderFooter = () => {
-        if (!isFetchingNextPage) return null;
-        return (
-            <View style={styles.footer}>
-                <ActivityIndicator color={colors.primary} />
-            </View>
-        );
-    };
 
     if (isLoading && !data) {
         return (
-            <SafeAreaView style={styles.container}>
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                    <Text style={styles.loadingText}>Loading your cellar...</Text>
-                </View>
-            </SafeAreaView>
+            <Screen>
+                <LoadingState message="Loading your cellar…" />
+            </Screen>
         );
     }
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
+        <Screen>
+            <ScreenHeader
+                title="Cellar"
+                subtitle={
+                    data
+                        ? `${data.total} ${data.total === 1 ? 'bottle' : 'bottles'}${offline ? ' · offline' : ''}`
+                        : undefined
+                }
+            />
+
             <FlatList
                 data={data?.items || []}
                 renderItem={renderBottle}
                 keyExtractor={(item) => String(item.bottle_id)}
-                numColumns={2}
                 contentContainerStyle={styles.listContent}
-                columnWrapperStyle={styles.row}
                 ListHeaderComponent={renderHeader}
-                ListEmptyComponent={renderEmpty}
-                ListFooterComponent={renderFooter}
+                ListEmptyComponent={
+                    <EmptyState
+                        icon="wine-outline"
+                        title={search ? 'No wines found' : 'Your cellar is empty'}
+                        message={
+                            search
+                                ? 'Try a different search term.'
+                                : 'Add your first bottle and we\u2019ll track when it\u2019s ready to drink.'
+                        }
+                        actionLabel={search ? undefined : 'Add a bottle'}
+                        onAction={search ? undefined : handleAddPress}
+                    />
+                }
+                ListFooterComponent={
+                    isFetchingNextPage ? (
+                        <View style={{ paddingVertical: space.lg }}>
+                            <ActivityIndicator color={c.accent} />
+                        </View>
+                    ) : null
+                }
                 refreshControl={
                     <RefreshControl
                         refreshing={isRefetching}
                         onRefresh={handleRefresh}
-                        tintColor={colors.primary}
+                        tintColor={c.accent}
                     />
                 }
                 onEndReached={() => {
-                    if (data && page < data.totalPages) {
-                        setPage(page + 1);
-                    }
+                    if (data && page < data.totalPages) setPage(page + 1);
                 }}
                 onEndReachedThreshold={0.5}
             />
 
-            {/* FAB */}
-            <TouchableOpacity style={styles.fab} onPress={handleAddPress}>
-                <Ionicons name="add" size={28} color={colors.white} />
-            </TouchableOpacity>
-        </SafeAreaView>
+            <Pressable
+                onPress={handleAddPress}
+                accessibilityLabel="Add bottle"
+                style={({ pressed }) => [styles.fab, { opacity: pressed ? 0.85 : 1 }]}
+            >
+                <Ionicons name="add" size={26} color={c.accentText} />
+            </Pressable>
+        </Screen>
     );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    loadingContainer: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    loadingText: {
-        marginTop: spacing.md,
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-    },
-    listContent: {
-        padding: spacing.md,
-        paddingBottom: 100,
-    },
-    row: {
-        justifyContent: 'space-between',
-    },
-    cardContainer: {
-        width: '48%',
-        marginBottom: spacing.md,
-    },
-    header: {
-        marginBottom: spacing.md,
-    },
-    searchContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.offWhite,
-        borderRadius: borderRadius.lg,
-        paddingHorizontal: spacing.md,
-        marginBottom: spacing.md,
-    },
-    searchIcon: {
-        marginRight: spacing.sm,
-    },
-    searchInput: {
-        flex: 1,
-        paddingVertical: spacing.md,
-        fontSize: fontSize.md,
-        color: colors.text,
-    },
-    tabsContainer: {
-        flexDirection: 'row',
-        backgroundColor: colors.offWhite,
-        borderRadius: borderRadius.lg,
-        padding: spacing.xs,
-        marginBottom: spacing.md,
-    },
-    tab: {
-        flex: 1,
-        paddingVertical: spacing.sm,
-        alignItems: 'center',
-        borderRadius: borderRadius.md,
-    },
-    tabActive: {
-        backgroundColor: colors.white,
-    },
-    tabText: {
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-        color: colors.textSecondary,
-    },
-    tabTextActive: {
-        color: colors.primary,
-    },
-    statsText: {
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-    },
-    emptyContainer: {
-        alignItems: 'center',
-        paddingVertical: spacing.xxl,
-    },
-    emptyIcon: {
-        fontSize: 64,
-        marginBottom: spacing.md,
-    },
-    emptyTitle: {
-        fontSize: fontSize.xl,
-        fontWeight: '600',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    emptySubtitle: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-        marginBottom: spacing.lg,
-    },
-    emptyButton: {
-        backgroundColor: colors.primary,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        borderRadius: borderRadius.md,
-    },
-    emptyButtonText: {
-        color: colors.white,
-        fontSize: fontSize.md,
-        fontWeight: '600',
-    },
-    footer: {
-        paddingVertical: spacing.lg,
-    },
-    fab: {
-        position: 'absolute',
-        bottom: spacing.lg,
-        right: spacing.lg,
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        backgroundColor: colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        elevation: 4,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
-    },
-});
+/** Split out so the parent's re-render on each keystroke doesn't lose focus. */
+function SearchInput({
+                         value,
+                         onChange,
+                         onSubmit,
+                     }: {
+    value: string;
+    onChange: (v: string) => void;
+    onSubmit: () => void;
+}) {
+    const { c, t } = useTheme();
+    return (
+        <TextInput
+            value={value}
+            onChangeText={onChange}
+            onSubmitEditing={onSubmit}
+            placeholder="Search wines…"
+            placeholderTextColor={c.textFaint}
+            returnKeyType="search"
+            style={[t.body, { color: c.text, paddingVertical: 12 }]}
+        />
+    );
+}
+
+function makeStyles({ c, space, radius }: ReturnType<typeof useTheme>) {
+    return StyleSheet.create({
+        listContent: {
+            paddingHorizontal: space.lg,
+            paddingBottom: 100,
+            gap: space.sm,
+        },
+        searchBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+            backgroundColor: c.bgSunken,
+            borderRadius: radius.md,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: c.border,
+            paddingHorizontal: space.md,
+        },
+        searchInputWrap: { flex: 1 },
+        fab: {
+            position: 'absolute',
+            bottom: space.xl,
+            right: space.lg,
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            backgroundColor: c.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 6,
+        },
+    });
+}

@@ -2,20 +2,20 @@ import React, { useState } from 'react';
 import {
     View,
     Text,
-    TextInput,
-    TouchableOpacity,
     StyleSheet,
     KeyboardAvoidingView,
     Platform,
-    ActivityIndicator,
+    Pressable,
     Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, fontSize, borderRadius } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
+import { Screen, Field, PrimaryButton } from '../components/ui';
 
 export function LoginScreen() {
     const { login } = useAuth();
+    const { c, t, space } = useTheme();
+
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -23,7 +23,7 @@ export function LoginScreen() {
 
     const handleLogin = async () => {
         if (!email.trim() || !password.trim()) {
-            Alert.alert('Error', 'Please enter your email and password');
+            Alert.alert('Missing details', 'Enter your email and password.');
             return;
         }
 
@@ -32,8 +32,8 @@ export function LoginScreen() {
             await login(email.trim(), password);
         } catch (error) {
             Alert.alert(
-                'Login Failed',
-                error instanceof Error ? error.message : 'Invalid credentials'
+                'Sign in failed',
+                error instanceof Error ? error.message : 'Check your details and try again.'
             );
         } finally {
             setIsLoading(false);
@@ -41,192 +41,103 @@ export function LoginScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
+        <Screen edges={['top', 'bottom']}>
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                style={styles.keyboardView}
+                style={styles.fill}
             >
-                <View style={styles.content}>
-                    {/* Logo/Header */}
-                    <View style={styles.header}>
-                        <Text style={styles.logoText}>🍷</Text>
-                        <Text style={styles.title}>WineCellarHub</Text>
-                        <Text style={styles.subtitle}>Your cellar, organized</Text>
-                    </View>
-
-                    {/* Form */}
-                    <View style={styles.form}>
-                        <View style={styles.inputContainer}>
-                            <Text style={styles.label}>Email or Username</Text>
-                            <TextInput
-                                style={styles.input}
-                                value={email}
-                                onChangeText={setEmail}
-                                placeholder="Enter your email or username"
-                                placeholderTextColor={colors.gray}
-                                autoCapitalize="none"
-                                autoCorrect={false}
-                                keyboardType="email-address"
-                                editable={!isLoading}
-                            />
-                        </View>
-
-                        <View style={styles.inputContainer}>
-                            <Text style={styles.label}>Password</Text>
-                            <View style={styles.passwordContainer}>
-                                <TextInput
-                                    style={[styles.input, styles.passwordInput]}
-                                    value={password}
-                                    onChangeText={setPassword}
-                                    placeholder="Enter your password"
-                                    placeholderTextColor={colors.gray}
-                                    secureTextEntry={!showPassword}
-                                    autoCapitalize="none"
-                                    editable={!isLoading}
-                                />
-                                <TouchableOpacity
-                                    style={styles.showPasswordButton}
-                                    onPress={() => setShowPassword(!showPassword)}
-                                >
-                                    <Text style={styles.showPasswordText}>
-                                        {showPassword ? 'Hide' : 'Show'}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-
-                        <TouchableOpacity
-                            style={[styles.loginButton, isLoading && styles.loginButtonDisabled]}
-                            onPress={handleLogin}
-                            disabled={isLoading}
+                <View style={[styles.content, { padding: space.lg }]}>
+                    {/* The only screen with room for the display face at full size.
+                        A 64px 🍷 was doing the job a wordmark should. */}
+                    <View style={[styles.header, { marginBottom: space.xxl, gap: space.xs }]}>
+                        <Text style={[t.eyebrow, { color: c.accent }]}>Cellar management</Text>
+                        <Text
+                            style={{
+                                ...t.display,
+                                fontSize: 40,
+                                lineHeight: 46,
+                                color: c.text,
+                                textAlign: 'center',
+                            }}
                         >
-                            {isLoading ? (
-                                <ActivityIndicator color={colors.white} />
-                            ) : (
-                                <Text style={styles.loginButtonText}>Sign In</Text>
-                            )}
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.forgotPassword}>
-                            <Text style={styles.forgotPasswordText}>Forgot password?</Text>
-                        </TouchableOpacity>
+                            WineCellarHub
+                        </Text>
+                        <Text style={[t.body, { color: c.textDim }]}>
+                            Know what you have. Know when to open it.
+                        </Text>
                     </View>
 
-                    {/* Footer */}
-                    <View style={styles.footer}>
-                        <Text style={styles.footerText}>
+                    <View style={{ gap: space.md }}>
+                        <Field
+                            label="Email or username"
+                            value={email}
+                            onChangeText={setEmail}
+                            placeholder="you@example.com"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoComplete="username"
+                            keyboardType="email-address"
+                            editable={!isLoading}
+                        />
+
+                        <View>
+                            <Field
+                                label="Password"
+                                value={password}
+                                onChangeText={setPassword}
+                                placeholder="Your password"
+                                secureTextEntry={!showPassword}
+                                autoCapitalize="none"
+                                autoComplete="current-password"
+                                editable={!isLoading}
+                                style={{ paddingRight: 68 }}
+                            />
+                            <Pressable
+                                onPress={() => setShowPassword(!showPassword)}
+                                hitSlop={8}
+                                style={styles.showToggle}
+                            >
+                                <Text style={[t.eyebrow, { color: c.accent }]}>
+                                    {showPassword ? 'Hide' : 'Show'}
+                                </Text>
+                            </Pressable>
+                        </View>
+
+                        <PrimaryButton
+                            label="Sign in"
+                            onPress={handleLogin}
+                            loading={isLoading}
+                            style={{ marginTop: space.sm }}
+                        />
+
+                        <Pressable style={styles.center} hitSlop={8}>
+                            <Text style={[t.small, { color: c.textDim }]}>Forgot password?</Text>
+                        </Pressable>
+                    </View>
+
+                    <View style={[styles.center, { marginTop: space.xxl }]}>
+                        <Text style={[t.small, { color: c.textDim }]}>
                             Don't have an account?{' '}
-                            <Text style={styles.footerLink}>Sign up</Text>
+                            <Text style={{ color: c.accent }}>Sign up</Text>
                         </Text>
                     </View>
                 </View>
             </KeyboardAvoidingView>
-        </SafeAreaView>
+        </Screen>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    keyboardView: {
-        flex: 1,
-    },
-    content: {
-        flex: 1,
-        padding: spacing.lg,
-        justifyContent: 'center',
-    },
-    header: {
-        alignItems: 'center',
-        marginBottom: spacing.xxl,
-    },
-    logoText: {
-        fontSize: 64,
-        marginBottom: spacing.md,
-    },
-    title: {
-        fontSize: fontSize.xxxl,
-        fontWeight: '700',
-        color: colors.primary,
-        marginBottom: spacing.xs,
-    },
-    subtitle: {
-        fontSize: fontSize.lg,
-        color: colors.textSecondary,
-    },
-    form: {
-        marginBottom: spacing.xl,
-    },
-    inputContainer: {
-        marginBottom: spacing.md,
-    },
-    label: {
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    input: {
-        backgroundColor: colors.offWhite,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: borderRadius.md,
-        padding: spacing.md,
-        fontSize: fontSize.lg,
-        color: colors.text,
-    },
-    passwordContainer: {
-        position: 'relative',
-    },
-    passwordInput: {
-        paddingRight: 70,
-    },
-    showPasswordButton: {
+    fill: { flex: 1 },
+    content: { flex: 1, justifyContent: 'center' },
+    header: { alignItems: 'center' },
+    center: { alignItems: 'center' },
+    // Sits over the Field's input; 30 clears the eyebrow label above it.
+    showToggle: {
         position: 'absolute',
-        right: spacing.md,
-        top: 0,
+        right: 14,
+        top: 30,
         bottom: 0,
         justifyContent: 'center',
-    },
-    showPasswordText: {
-        color: colors.primary,
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-    },
-    loginButton: {
-        backgroundColor: colors.primary,
-        borderRadius: borderRadius.md,
-        padding: spacing.md,
-        alignItems: 'center',
-        marginTop: spacing.md,
-    },
-    loginButtonDisabled: {
-        opacity: 0.7,
-    },
-    loginButtonText: {
-        color: colors.white,
-        fontSize: fontSize.lg,
-        fontWeight: '600',
-    },
-    forgotPassword: {
-        alignItems: 'center',
-        marginTop: spacing.md,
-    },
-    forgotPasswordText: {
-        color: colors.primary,
-        fontSize: fontSize.md,
-    },
-    footer: {
-        alignItems: 'center',
-    },
-    footerText: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-    },
-    footerLink: {
-        color: colors.primary,
-        fontWeight: '600',
     },
 });

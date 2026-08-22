@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { api } from '../services/api';
 import { TokenStorage } from '../services/storage';
 import type { User } from '../types';
+import { refreshDeviceRegistration } from '../services/notifications';
 
 interface AuthContextType {
     user: User | null;
@@ -41,6 +42,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const response = await api.login(username, password);
         setUser(response.user);
     }, []);
+
+    refreshDeviceRegistration();
 
     const logout = useCallback(async () => {
         try {

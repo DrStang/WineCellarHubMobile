@@ -8,7 +8,7 @@ import type {
     WantlistResponse,
     WantlistItem,
     InventoryFilters,
-    ApiResponse,
+    ApiResponse, Wine, ExpertList,
 } from '../types';
 
 /**
@@ -392,6 +392,106 @@ class ApiService {
         );
         return { bottle_id: response.bottle_id };
     }
+    // ============================================
+    // Discover endpoints
+    // ============================================
+
+    /**
+     * AI Natural Language Search
+     */
+    async searchNaturalLanguage(query: string): Promise<{ results: Wine[] }> {
+        return this.request<{ results: Wine[] }>(
+            `/api/v2/search_nlq.php?q=${encodeURIComponent(query)}`
+        );
+    }
+
+    /**
+     * Get expert list tabs
+     */
+    async getExpertListTabs(): Promise<{ tabs: ExpertList[] }> {
+        return this.request<{ tabs: ExpertList[] }>(
+            '/api/expert_lists.php?action=tabs'
+        );
+    }
+
+    /**
+     * Get wines from a specific expert list
+     */
+    async getExpertListWines(
+        listKey: string,
+        options?: { type?: string; limit?: number }
+    ): Promise<{ wines: Wine[]; subtitle: string }> {
+        const params = new URLSearchParams({ t: listKey });
+        if (options?.type) params.append('type', options.type);
+        if (options?.limit) params.append('limit', options.limit.toString());
+
+        return this.request<{ wines: Wine[]; subtitle: string }>(
+            `/api/expert_lists.php?${params.toString()}`
+        );
+    }
+
+    /**
+     * Get all discover stats (trending, new arrivals, staff picks, categories)
+     */
+    async getDiscoverStats(): Promise<{
+        trending: Wine[];
+        new_arrivals: Wine[];
+        staff_picks: Wine[];
+        types: { name: string; count: number }[];
+        regions: { name: string; count: number }[];
+        price_ranges: { label: string; min: number; max: number; count: number }[];
+    }> {
+        return this.request('/api/discover.php?action=stats');
+    }
+
+    /**
+     * Get trending wines
+     */
+    async getTrendingWines(limit: number = 10): Promise<{ wines: Wine[] }> {
+        return this.request<{ wines: Wine[] }>(
+            `/api/discover.php?action=trending&limit=${limit}`
+        );
+    }
+
+    /**
+     * Get new arrivals
+     */
+    async getNewArrivals(limit: number = 10): Promise<{ wines: Wine[] }> {
+        return this.request<{ wines: Wine[] }>(
+            `/api/discover.php?action=new_arrivals&limit=${limit}`
+        );
+    }
+
+    /**
+     * Get staff picks
+     */
+    async getStaffPicks(limit: number = 10): Promise<{ wines: Wine[] }> {
+        return this.request<{ wines: Wine[] }>(
+            `/api/discover.php?action=staff_picks&limit=${limit}`
+        );
+    }
+
+    /**
+     * Browse wines by category
+     */
+    async browseByCategory(
+        category: 'type' | 'region' | 'price',
+        value: string,
+        options?: { page?: number; limit?: number }
+    ): Promise<{ wines: Wine[]; total: number }> {
+        const params = new URLSearchParams({
+            action: 'browse',
+            category,
+            value,
+        });
+        if (options?.page) params.append('page', options.page.toString());
+        if (options?.limit) params.append('limit', options.limit.toString());
+
+        return this.request<{ wines: Wine[]; total: number }>(
+            `/api/discover.php?${params.toString()}`
+        );
+    }
+
 
     // ============================================
     // Catalog search endpoints

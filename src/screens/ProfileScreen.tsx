@@ -1,266 +1,148 @@
-import React, { useCallback } from 'react';
-import {
-    View,
-    Text,
-    ScrollView,
-    StyleSheet,
-    TouchableOpacity,
-    Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback, useMemo } from 'react';
+import { View, Text, ScrollView, StyleSheet, Alert } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, fontSize, borderRadius, shadows } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import {
+    Screen,
+    Section,
+    StatRow,
+    StatBlock,
+    MenuRow,
+} from '../components/ui';
+import type { RootStackParamList } from '../types';
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export function ProfileScreen() {
     const { user, logout } = useAuth();
+    const navigation = useNavigation<NavigationProp>();
+    const theme = useTheme();
+    const { c, t, space, preference, setPreference } = theme;
+    const styles = useMemo(() => makeStyles(theme), [theme]);
 
     const handleLogout = useCallback(() => {
-        Alert.alert(
-            'Sign Out',
-            'Are you sure you want to sign out?',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Sign Out',
-                    style: 'destructive',
-                    onPress: logout,
-                },
-            ]
-        );
+        Alert.alert('Sign out', 'Sign out of WineCellarHub on this device?', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Sign out', style: 'destructive', onPress: logout },
+        ]);
     }, [logout]);
 
-    const handleLogoutAll = useCallback(() => {
-        Alert.alert(
-            'Sign Out Everywhere',
-            'This will sign you out from all devices. Continue?',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Sign Out All',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await logout();
-                        } catch (error) {
-                            console.error('Logout error:', error);
-                        }
-                    },
-                },
-            ]
-        );
-    }, [logout]);
+    // Cycles system → dark → light. A three-way toggle doesn't need a whole
+    // screen, and the label always names the current state.
+    const cycleAppearance = useCallback(() => {
+        setPreference(preference === 'system' ? 'dark' : preference === 'dark' ? 'light' : 'system');
+    }, [preference, setPreference]);
+
+    const appearanceLabel =
+        preference === 'system' ? 'Automatic' : preference === 'dark' ? 'Dark' : 'Light';
 
     if (!user) return null;
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-                {/* Header */}
+        <Screen>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: space.xxxl }}>
+                {/* ---- Identity ---- */}
                 <View style={styles.header}>
                     <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>
-                            {user.username.charAt(0).toUpperCase()}
-                        </Text>
+                        <Text style={styles.avatarText}>{user.username.charAt(0).toUpperCase()}</Text>
                     </View>
                     <Text style={styles.username}>{user.username}</Text>
-                    <Text style={styles.email}>{user.email}</Text>
+                    <Text style={[t.small, { color: c.textDim }]}>{user.email}</Text>
                 </View>
 
-                {/* Stats */}
+                {/* ---- Stats: mono numerals, which is what makes it read as an inventory ---- */}
                 {user.stats && (
-                    <View style={styles.statsContainer}>
-                        <View style={styles.statItem}>
-                            <Text style={styles.statValue}>{user.stats.current_bottles}</Text>
-                            <Text style={styles.statLabel}>In Cellar</Text>
-                        </View>
-                        <View style={styles.statDivider} />
-                        <View style={styles.statItem}>
-                            <Text style={styles.statValue}>{user.stats.past_bottles}</Text>
-                            <Text style={styles.statLabel}>Consumed</Text>
-                        </View>
-                        <View style={styles.statDivider} />
-                        <View style={styles.statItem}>
-                            <Text style={styles.statValue}>{user.stats.wantlist_count}</Text>
-                            <Text style={styles.statLabel}>Wantlist</Text>
-                        </View>
-                    </View>
+                    <Section>
+                        <StatRow>
+                            <StatBlock value={user.stats.current_bottles} label="In cellar" />
+                            <StatBlock value={user.stats.past_bottles} label="Consumed" />
+                            <StatBlock value={user.stats.wantlist_count} label="Wantlist" />
+                        </StatRow>
+                    </Section>
                 )}
 
-                {/* Menu */}
-                <View style={styles.menu}>
-                    <Text style={styles.menuTitle}>Settings</Text>
+                {/* ---- Settings ---- */}
+                <Section label="Settings">
+                    <View style={{ gap: space.sm }}>
+                        <MenuRow icon="person-outline" label="Edit profile" onPress={() => {}} />
+                        <MenuRow
+                            icon="notifications-outline"
+                            label="Notifications"
+                            onPress={() => navigation.navigate('NotificationSettings')}
+                        />
+                        <MenuRow
+                            icon={preference === 'light' ? 'sunny-outline' : 'moon-outline'}
+                            label="Appearance"
+                            value={appearanceLabel}
+                            onPress={cycleAppearance}
+                        />
+                        <MenuRow icon="download-outline" label="Export data" onPress={() => {}} />
+                    </View>
+                </Section>
 
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="person-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Edit Profile</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
+                {/* ---- Support ---- */}
+                <Section label="Support">
+                    <View style={{ gap: space.sm }}>
+                        <MenuRow icon="help-circle-outline" label="Help & FAQ" onPress={() => {}} />
+                        <MenuRow icon="mail-outline" label="Contact us" onPress={() => {}} />
+                        <MenuRow icon="document-text-outline" label="Privacy policy" onPress={() => {}} />
+                    </View>
+                </Section>
 
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="notifications-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Notifications</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
+                {/* ---- Account ----
+                    The old screen had "Sign Out" and "Sign Out Everywhere" both
+                    calling plain logout(). Two rows doing the same thing is worse
+                    than one, so the duplicate is gone until there's a real
+                    revoke-all endpoint behind it.
 
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="moon-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Appearance</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
+                    Delete account is an App Store requirement for any app with
+                    accounts — worth wiring before submission, not during review. */}
+                <Section label="Account">
+                    <View style={{ gap: space.sm }}>
+                        <MenuRow icon="log-out-outline" label="Sign out" destructive onPress={handleLogout} />
+                    </View>
+                </Section>
 
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="download-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Export Data</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.menu}>
-                    <Text style={styles.menuTitle}>Support</Text>
-
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="help-circle-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Help & FAQ</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="mail-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Contact Us</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.menuItem}>
-                        <Ionicons name="document-text-outline" size={22} color={colors.text} />
-                        <Text style={styles.menuItemText}>Privacy Policy</Text>
-                        <Ionicons name="chevron-forward" size={20} color={colors.gray} />
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.menu}>
-                    <Text style={styles.menuTitle}>Account</Text>
-
-                    <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
-                        <Ionicons name="log-out-outline" size={22} color={colors.error} />
-                        <Text style={[styles.menuItemText, { color: colors.error }]}>
-                            Sign Out
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.menuItem} onPress={handleLogoutAll}>
-                        <Ionicons name="close-circle-outline" size={22} color={colors.error} />
-                        <Text style={[styles.menuItemText, { color: colors.error }]}>
-                            Sign Out Everywhere
-                        </Text>
-                    </TouchableOpacity>
-                </View>
-
-                {/* Version */}
-                <Text style={styles.version}>WineCellarHub v1.0.0</Text>
+                <Text style={[t.caption, { color: c.textFaint, textAlign: 'center', marginTop: space.xxl }]}>
+                    WineCellarHub v1.0.0
+                </Text>
             </ScrollView>
-        </SafeAreaView>
+        </Screen>
     );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    scrollView: {
-        flex: 1,
-    },
-    header: {
-        alignItems: 'center',
-        paddingVertical: spacing.xl,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-    },
-    avatar: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
-        backgroundColor: colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: spacing.md,
-    },
-    avatarText: {
-        fontSize: 32,
-        fontWeight: '700',
-        color: colors.white,
-    },
-    username: {
-        fontSize: fontSize.xl,
-        fontWeight: '700',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    email: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-    },
-    statsContainer: {
-        flexDirection: 'row',
-        backgroundColor: colors.offWhite,
-        marginHorizontal: spacing.lg,
-        marginTop: spacing.lg,
-        borderRadius: borderRadius.lg,
-        padding: spacing.lg,
-    },
-    statItem: {
-        flex: 1,
-        alignItems: 'center',
-    },
-    statValue: {
-        fontSize: fontSize.xxl,
-        fontWeight: '700',
-        color: colors.primary,
-    },
-    statLabel: {
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-        marginTop: spacing.xs,
-    },
-    statDivider: {
-        width: 1,
-        backgroundColor: colors.border,
-        marginHorizontal: spacing.md,
-    },
-    menu: {
-        marginTop: spacing.lg,
-        paddingHorizontal: spacing.lg,
-    },
-    menuTitle: {
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-        color: colors.textMuted,
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-        marginBottom: spacing.sm,
-        marginLeft: spacing.xs,
-    },
-    menuItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.card,
-        padding: spacing.md,
-        borderRadius: borderRadius.md,
-        marginBottom: spacing.sm,
-        ...shadows.sm,
-    },
-    menuItemText: {
-        flex: 1,
-        fontSize: fontSize.md,
-        color: colors.text,
-        marginLeft: spacing.md,
-    },
-    version: {
-        textAlign: 'center',
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-        marginVertical: spacing.xl,
-    },
-});
+function makeStyles({ c, t, space }: ReturnType<typeof useTheme>) {
+    return StyleSheet.create({
+        header: {
+            alignItems: 'center',
+            paddingVertical: space.xl,
+            gap: space.xs,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: c.border,
+        },
+        avatar: {
+            width: 72,
+            height: 72,
+            borderRadius: 36,
+            backgroundColor: c.accentSurface,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: c.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: space.sm,
+        },
+        avatarText: {
+            ...t.display,
+            fontSize: 30,
+            lineHeight: 36,
+            color: c.accent,
+        },
+        username: {
+            ...t.title,
+            color: c.text,
+        },
+    });
+}

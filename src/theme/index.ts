@@ -1,9 +1,24 @@
 import { Appearance } from 'react-native';
+import { palette, darkScheme} from "@/theme/tokens";
 
 // Wine-themed color palette
 export const colors = {
+
+    primary:        palette.bottleBright,
+    background:     darkScheme.bg,
+    card:           darkScheme.surface,
+    offWhite:       darkScheme.surfaceRaised,   // now a raised dark surface
+    white:          darkScheme.accentText,
+    border:         darkScheme.border,
+    text:           darkScheme.text,
+    textSecondary:  darkScheme.textDim,
+    textMuted:      darkScheme.textFaint,
+    gray:           darkScheme.textDim,
+    success:        palette.bottle,
+    overlay:        darkScheme.overlay,
+
     // Primary - Deep wine red
-    primary: '#722F37',
+    //primary: '#722F37',
     primaryLight: '#8B3A44',
     primaryDark: '#5A252C',
 
@@ -18,17 +33,17 @@ export const colors = {
     accentDark: '#656B5A',
 
     // Neutrals
-    white: '#FFFFFF',
-    offWhite: '#F8F7F5',
+    //white: '#FFFFFF',
+    //offWhite: '#F8F7F5',
     cream: '#FAF9F6',
     lightGray: '#E8E6E3',
-    gray: '#9A9A9A',
+    //gray: '#9A9A9A',
     darkGray: '#4A4A4A',
     charcoal: '#2D2D2D',
     black: '#1A1A1A',
 
     // Semantic colors
-    success: '#4CAF50',
+    //success: '#4CAF50',
     warning: '#FFC107',
     error: '#D32F2F',
     info: '#2196F3',
@@ -41,22 +56,22 @@ export const colors = {
     dessertWine: '#C19A6B',
 
     // Backgrounds
-    background: '#FFFFFF',
+    //background: '#FFFFFF',
     backgroundSecondary: '#F8F7F5',
-    card: '#FFFFFF',
+    //card: '#FFFFFF',
 
     // Text
-    text: '#1A1A1A',
-    textSecondary: '#666666',
-    textMuted: '#9A9A9A',
+    //text: '#1A1A1A',
+    //textSecondary: '#666666',
+    //textMuted: '#9A9A9A',
     textInverse: '#FFFFFF',
 
     // Borders
-    border: '#E8E6E3',
+    //border: '#E8E6E3',
     borderLight: '#F0EFED',
 
     // Overlay
-    overlay: 'rgba(0, 0, 0, 0.5)',
+    //overlay: 'rgba(0, 0, 0, 0.5)',
 } as const;
 
 // Dark mode colors

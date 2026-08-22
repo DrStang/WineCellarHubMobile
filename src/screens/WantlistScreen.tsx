@@ -1,287 +1,238 @@
-import React, { useCallback } from 'react';
-import {
-    View,
-    Text,
-    FlatList,
-    StyleSheet,
-    RefreshControl,
-    TouchableOpacity,
-    Alert,
-    ActivityIndicator,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useMemo } from 'react';
+import { View, Text, FlatList, StyleSheet, RefreshControl, Pressable, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../services/api';
-import { colors, spacing, fontSize, borderRadius, shadows } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
+import { WineImage } from '../components/WineImage';
+import {
+    Screen,
+    ScreenHeader,
+    EmptyState,
+    LoadingState,
+    Chip,
+    useTypeAccent,
+} from '../components/ui';
 import type { WantlistItem } from '../types';
 
 export function WantlistScreen() {
     const queryClient = useQueryClient();
+    const theme = useTheme();
+    const { c, space } = theme;
+    const styles = useMemo(() => makeStyles(theme), [theme]);
 
-    // Fetch wantlist
     const { data, isLoading, isRefetching, refetch } = useQuery({
         queryKey: ['wantlist'],
         queryFn: () => api.getWantlist(),
     });
 
-    // Move to inventory mutation
     const moveMutation = useMutation({
         mutationFn: (id: number) => api.moveToInventory(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['wantlist'] });
             queryClient.invalidateQueries({ queryKey: ['inventory'] });
-            Alert.alert('Success', 'Moved to your cellar!');
         },
         onError: (error) => {
             Alert.alert('Error', error instanceof Error ? error.message : 'Failed to move');
         },
     });
 
-    // Remove mutation
     const removeMutation = useMutation({
         mutationFn: (id: number) => api.removeFromWantlist(id),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['wantlist'] });
-        },
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['wantlist'] }),
     });
 
-    const handleMove = useCallback((item: WantlistItem) => {
-        Alert.alert(
-            'Move to Cellar',
-            `Add "${item.name}" to your inventory?`,
-            [
+    const handleMove = useCallback(
+        (item: WantlistItem) => {
+            Alert.alert('Move to cellar', `Add "${item.name}" to your inventory?`, [
                 { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Move',
-                    onPress: () => moveMutation.mutate(item.id),
-                },
-            ]
-        );
-    }, [moveMutation]);
+                { text: 'Move', onPress: () => moveMutation.mutate(item.id) },
+            ]);
+        },
+        [moveMutation]
+    );
 
-    const handleRemove = useCallback((item: WantlistItem) => {
-        Alert.alert(
-            'Remove',
-            `Remove "${item.name}" from your wantlist?`,
-            [
+    const handleRemove = useCallback(
+        (item: WantlistItem) => {
+            Alert.alert('Remove', `Remove "${item.name}" from your wantlist?`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                     text: 'Remove',
                     style: 'destructive',
                     onPress: () => removeMutation.mutate(item.id),
                 },
-            ]
-        );
-    }, [removeMutation]);
+            ]);
+        },
+        [removeMutation]
+    );
 
-    const renderItem = useCallback(({ item }: { item: WantlistItem }) => (
-        <View style={styles.card}>
-            <View style={styles.cardContent}>
-                <Text style={styles.cardTitle} numberOfLines={2}>
-                    {item.vintage ? `${item.vintage} ` : ''}
-                    {item.name || 'Untitled'}
-                </Text>
-
-                {item.winery && (
-                    <Text style={styles.cardSubtitle} numberOfLines={1}>
-                        {item.winery}
-                    </Text>
-                )}
-
-                <View style={styles.cardMeta}>
-                    {item.region && (
-                        <Text style={styles.cardMetaText}>{item.region}</Text>
-                    )}
-                    {item.region && item.type && <Text style={styles.cardMetaDot}>•</Text>}
-                    {item.type && (
-                        <Text style={styles.cardMetaText}>{item.type}</Text>
-                    )}
-                </View>
-
-                {item.notes && (
-                    <Text style={styles.notes} numberOfLines={2}>
-                        {item.notes}
-                    </Text>
-                )}
-            </View>
-
-            <View style={styles.cardActions}>
-                <TouchableOpacity
-                    style={[styles.actionBtn, styles.moveBtn]}
-                    onPress={() => handleMove(item)}
-                    disabled={moveMutation.isPending}
-                >
-                    <Ionicons name="arrow-forward" size={18} color={colors.white} />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.actionBtn, styles.removeBtn]}
-                    onPress={() => handleRemove(item)}
-                    disabled={removeMutation.isPending}
-                >
-                    <Ionicons name="close" size={18} color={colors.error} />
-                </TouchableOpacity>
-            </View>
-        </View>
-    ), [handleMove, handleRemove, moveMutation.isPending, removeMutation.isPending]);
-
-    const renderEmpty = () => (
-        <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>📝</Text>
-            <Text style={styles.emptyTitle}>Your wantlist is empty</Text>
-            <Text style={styles.emptySubtitle}>
-                Add wines you'd like to try or buy
-            </Text>
-        </View>
+    const renderItem = useCallback(
+        ({ item }: { item: WantlistItem }) => (
+            <WantRow
+                item={item}
+                styles={styles}
+                onMove={() => handleMove(item)}
+                onRemove={() => handleRemove(item)}
+                busy={moveMutation.isPending || removeMutation.isPending}
+            />
+        ),
+        [handleMove, handleRemove, moveMutation.isPending, removeMutation.isPending, styles]
     );
 
     if (isLoading && !data) {
         return (
-            <SafeAreaView style={styles.container}>
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                </View>
-            </SafeAreaView>
+            <Screen>
+                <LoadingState />
+            </Screen>
         );
     }
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            <View style={styles.header}>
-                <Text style={styles.title}>Wantlist</Text>
-                {data && data.count > 0 && (
-                    <Text style={styles.count}>{data.count} wines</Text>
-                )}
-            </View>
+        <Screen>
+            <ScreenHeader
+                title="Wantlist"
+                subtitle={data && data.count > 0 ? `${data.count} wines` : undefined}
+            />
 
             <FlatList
                 data={data?.items || []}
                 renderItem={renderItem}
                 keyExtractor={(item) => String(item.id)}
-                contentContainerStyle={styles.listContent}
-                ListEmptyComponent={renderEmpty}
-                refreshControl={
-                    <RefreshControl
-                        refreshing={isRefetching}
-                        onRefresh={refetch}
-                        tintColor={colors.primary}
+                contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxxl, gap: space.sm }}
+                ListEmptyComponent={
+                    <EmptyState
+                        icon="bookmark-outline"
+                        title="Nothing on the wantlist"
+                        message="Wines you're hunting for. Add them from Discover, and move them across when a bottle lands."
                     />
                 }
-                ItemSeparatorComponent={() => <View style={styles.separator} />}
+                refreshControl={
+                    <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={c.accent} />
+                }
             />
-        </SafeAreaView>
+        </Screen>
     );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    loadingContainer: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-    },
-    title: {
-        fontSize: fontSize.xxl,
-        fontWeight: '700',
-        color: colors.text,
-    },
-    count: {
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-    },
-    listContent: {
-        padding: spacing.md,
-    },
-    separator: {
-        height: spacing.md,
-    },
-    card: {
-        backgroundColor: colors.card,
-        borderRadius: borderRadius.lg,
-        flexDirection: 'row',
-        overflow: 'hidden',
-        ...shadows.sm,
-    },
-    cardContent: {
-        flex: 1,
-        padding: spacing.md,
-    },
-    cardTitle: {
-        fontSize: fontSize.lg,
-        fontWeight: '600',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    cardSubtitle: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-        marginBottom: spacing.xs,
-    },
-    cardMeta: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    cardMetaText: {
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-    },
-    cardMetaDot: {
-        fontSize: fontSize.sm,
-        color: colors.textMuted,
-        marginHorizontal: spacing.xs,
-    },
-    notes: {
-        fontSize: fontSize.sm,
-        color: colors.textSecondary,
-        fontStyle: 'italic',
-        marginTop: spacing.sm,
-    },
-    cardActions: {
-        borderLeftWidth: 1,
-        borderLeftColor: colors.border,
-    },
-    actionBtn: {
-        flex: 1,
-        width: 50,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    moveBtn: {
-        backgroundColor: colors.primary,
-    },
-    removeBtn: {
-        backgroundColor: colors.offWhite,
-    },
-    emptyContainer: {
-        alignItems: 'center',
-        paddingVertical: spacing.xxl,
-    },
-    emptyIcon: {
-        fontSize: 64,
-        marginBottom: spacing.md,
-    },
-    emptyTitle: {
-        fontSize: fontSize.xl,
-        fontWeight: '600',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    emptySubtitle: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-    },
-});
+// ---------------------------------------------------------------------------
+
+function WantRow({
+                     item,
+                     styles,
+                     onMove,
+                     onRemove,
+                     busy,
+                 }: {
+    item: WantlistItem;
+    styles: ReturnType<typeof makeStyles>;
+    onMove: () => void;
+    onRemove: () => void;
+    busy: boolean;
+}) {
+    const { c, t, space } = useTheme();
+    const accent = useTypeAccent(item.type);
+
+    // Region data is unreliable in the catalog; country is the safe fallback.
+    const place = item.region && item.region.length < 60 ? item.region : (item as any).country;
+
+    return (
+        <View style={styles.card}>
+            {/* Type accent spine — same device as BottleTag, so the card
+                families read as one system. */}
+            <View style={[styles.edge, { backgroundColor: accent }]} />
+
+            <WineImage
+                path={(item as any).image_url}
+                name={item.name}
+                winery={item.winery}
+                type={item.type}
+                width={44}
+                height={58}
+                style={{ marginLeft: 2 }}
+            />
+
+            <View style={styles.body}>
+                {item.winery ? (
+                    <Text style={[t.eyebrow, { color: c.textFaint }]} numberOfLines={1}>
+                        {item.winery}
+                    </Text>
+                ) : null}
+
+                <Text style={styles.title} numberOfLines={2}>
+                    {item.name || 'Untitled'}
+                </Text>
+
+                <View style={styles.metaRow}>
+                    {item.vintage ? <Text style={[t.data, { color: c.textDim }]}>{item.vintage}</Text> : null}
+                    {place ? (
+                        <Text style={[t.small, { color: c.textDim, flexShrink: 1 }]} numberOfLines={1}>
+                            {place}
+                        </Text>
+                    ) : null}
+                    {item.type ? <Chip small label={item.type} color={accent} active /> : null}
+                </View>
+
+                {item.notes ? (
+                    <Text style={[t.small, { color: c.textDim, marginTop: 4 }]} numberOfLines={2}>
+                        {item.notes}
+                    </Text>
+                ) : null}
+            </View>
+
+            <View style={styles.actions}>
+                <Pressable
+                    onPress={onMove}
+                    disabled={busy}
+                    accessibilityLabel="Move to cellar"
+                    style={({ pressed }) => [
+                        styles.actionBtn,
+                        { backgroundColor: c.accent, opacity: pressed || busy ? 0.7 : 1 },
+                    ]}
+                >
+                    <Ionicons name="arrow-forward" size={18} color={c.accentText} />
+                </Pressable>
+
+                <Pressable
+                    onPress={onRemove}
+                    disabled={busy}
+                    accessibilityLabel="Remove from wantlist"
+                    style={({ pressed }) => [
+                        styles.actionBtn,
+                        { backgroundColor: c.surfaceRaised, opacity: pressed || busy ? 0.7 : 1 },
+                    ]}
+                >
+                    <Ionicons name="close" size={18} color={c.textDim} />
+                </Pressable>
+            </View>
+        </View>
+    );
+}
+
+function makeStyles({ c, t, space, radius, elevation }: ReturnType<typeof useTheme>) {
+    return StyleSheet.create({
+        card: {
+            flexDirection: 'row',
+            backgroundColor: c.surface,
+            borderRadius: radius.lg,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: c.border,
+            padding: space.md,
+            gap: space.md,
+            overflow: 'hidden',
+            ...elevation.card,
+        },
+        edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
+        body: { flex: 1, minWidth: 0, gap: 2 },
+        title: { ...t.wineName, color: c.text },
+        metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
+        actions: { justifyContent: 'center', gap: 6 },
+        actionBtn: {
+            width: 40,
+            height: 34,
+            borderRadius: radius.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+    });
+}

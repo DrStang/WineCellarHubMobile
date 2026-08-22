@@ -1,24 +1,58 @@
-import React, { useCallback } from 'react';
+// src/screens/BottleDetailScreen.tsx
+// Converted to the Cellar design system.
+//
+// The structural change: the old screen led with a large contain-fit photo and a
+// 🍷 fallback. For a cellar app that's backwards — the photo is frequently
+// missing, and the fact the user actually opened this screen for is "should I
+// drink this?". So the hero is now name, vintage, and the maturity bar, with the
+// label image supporting rather than dominating.
+//
+// The other change worth knowing: the Location stat is now a button that opens
+// the picker. That's the entry point that makes structured locations useful —
+// without it people never fill them in.
+//
+// NOTE: add these to your Bottle type in src/types/index.ts if they're not there:
+//   drink_from?: string | null;  drink_to?: string | null;
+//   loc_zone?: string | null;  loc_rack?: string | null;
+//   loc_shelf?: string | null; loc_bin?: string | null;
+// and make sure api/v2/bottle.php selects them (COALESCE with bottle_ai_insights).
+
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     View,
     Text,
     ScrollView,
     StyleSheet,
-    Image,
-    TouchableOpacity,
+    Pressable,
     Alert,
-    ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 
 import { api } from '../services/api';
-import { getImageUrl } from "@/config/api";
-import { colors, spacing, fontSize, borderRadius, shadows } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
+import { getMaturity } from '../theme/tokens';
+import { WineImage } from '../components/WineImage';
+import { MaturityBar } from '../components/MaturityBar';
+import { LocationPicker } from '../components/LocationPicker';
+import {
+    Screen,
+    Section,
+    Card,
+    Chip,
+    SectionLabel,
+    StatRow,
+    StatBlock,
+    ActionBar,
+    ActionButton,
+    LoadingState,
+    ErrorState,
+    useTypeAccent,
+} from '../components/ui';
 import type { RootStackParamList } from '../types';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -30,56 +64,57 @@ export function BottleDetailScreen() {
     const queryClient = useQueryClient();
     const { bottleId } = route.params;
 
-    // Fetch bottle details
+    const theme = useTheme();
+    const { c, t, space } = theme;
+    const styles = useMemo(() => makeStyles(theme), [theme]);
+
+    const [pickerOpen, setPickerOpen] = useState(false);
+
     const { data: bottle, isLoading, error } = useQuery({
         queryKey: ['bottle', bottleId],
         queryFn: () => api.getBottle(bottleId),
     });
 
-    // Toggle past mutation
     const togglePastMutation = useMutation({
         mutationFn: () => api.toggleBottlePast(bottleId),
         onSuccess: () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
             queryClient.invalidateQueries({ queryKey: ['bottle', bottleId] });
             queryClient.invalidateQueries({ queryKey: ['inventory'] });
+            queryClient.invalidateQueries({ queryKey: ['cellar-map'] });
         },
     });
 
-    // Delete mutation
     const deleteMutation = useMutation({
         mutationFn: () => api.deleteBottle(bottleId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['inventory'] });
+            queryClient.invalidateQueries({ queryKey: ['cellar-map'] });
             navigation.goBack();
         },
     });
 
     const handleTogglePast = useCallback(() => {
-        const action = bottle?.past ? 'restore' : 'mark as consumed';
+        const consumed = !!bottle?.past;
         Alert.alert(
-            'Confirm',
-            `Are you sure you want to ${action} this bottle?`,
+            consumed ? 'Restore bottle' : 'Mark as consumed',
+            consumed
+                ? 'Put this back in your active cellar?'
+                : 'Move this to your past bottles? Your notes and rating are kept.',
             [
                 { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Yes',
-                    onPress: () => togglePastMutation.mutate(),
-                },
+                { text: consumed ? 'Restore' : 'Consumed', onPress: () => togglePastMutation.mutate() },
             ]
         );
     }, [bottle?.past, togglePastMutation]);
 
     const handleDelete = useCallback(() => {
         Alert.alert(
-            'Delete Bottle',
-            'Are you sure you want to delete this bottle? This cannot be undone.',
+            'Delete bottle',
+            'This removes the bottle and its notes permanently. Marking it consumed keeps the record instead.',
             [
                 { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: () => deleteMutation.mutate(),
-                },
+                { text: 'Delete', style: 'destructive', onPress: () => deleteMutation.mutate() },
             ]
         );
     }, [deleteMutation]);
@@ -88,393 +123,276 @@ export function BottleDetailScreen() {
         navigation.navigate('EditBottle', { bottleId });
     }, [navigation, bottleId]);
 
+    // ---- states ----------------------------------------------------------
     if (isLoading) {
         return (
-            <SafeAreaView style={styles.container}>
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                </View>
-            </SafeAreaView>
+            <Screen>
+                <LoadingState />
+            </Screen>
         );
     }
 
     if (error || !bottle) {
         return (
-            <SafeAreaView style={styles.container}>
-                <View style={styles.errorContainer}>
-                    <Text style={styles.errorText}>Failed to load bottle</Text>
-                    <TouchableOpacity onPress={() => navigation.goBack()}>
-                        <Text style={styles.errorLink}>Go back</Text>
-                    </TouchableOpacity>
-                </View>
-            </SafeAreaView>
+            <Screen>
+                <ErrorState
+                    message="We couldn't load this bottle."
+                    onRetry={() => navigation.goBack()}
+                />
+            </Screen>
         );
     }
 
-    const imageUrl = getImageUrl(bottle.thumb);
+    // A date the user typed beats one the model guessed — same precedence the
+    // push cron uses, so the app and the notifications never disagree.
+    const drinkFrom = bottle.drink_from ?? bottle.ai_insights?.drink_from ?? null;
+    const drinkTo = bottle.drink_to ?? bottle.ai_insights?.drink_to ?? null;
+    const state = getMaturity(drinkFrom, drinkTo);
+
+    const locParts = [bottle.loc_rack, bottle.loc_shelf, bottle.loc_bin].filter(Boolean);
+    const locationCode =
+        locParts.length > 0 ? locParts.join(' · ') : bottle.loc_zone || bottle.location || null;
+
+    const place = bottle.region && bottle.region.length < 60 ? bottle.region : bottle.country;
 
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-                {/* Header Image */}
-                <View style={styles.imageContainer}>
-                    {imageUrl ? (
-                        <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="contain" />
-                    ) : (
-                        <View style={styles.placeholder}>
-                            <Text style={styles.placeholderText}>🍷</Text>
-                        </View>
-                    )}
-
-                    {/* Back button */}
-                    <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-                        <Ionicons name="arrow-back" size={24} color={colors.white} />
-                    </TouchableOpacity>
-
-                    {/* Past badge */}
-                    {bottle.past && (
-                        <View style={styles.pastBadge}>
-                            <Text style={styles.pastBadgeText}>Consumed</Text>
-                        </View>
-                    )}
+        <Screen>
+            <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={{ paddingBottom: space.xxxl }}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* ---- Nav ---- */}
+                <View style={styles.navBar}>
+                    <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
+                        <Ionicons name="arrow-back" size={24} color={c.text} />
+                    </Pressable>
+                    {bottle.past ? <Chip small label="Consumed" color={c.textDim} /> : null}
                 </View>
 
-                {/* Content */}
-                <View style={styles.content}>
-                    {/* Title */}
-                    <Text style={styles.title}>
-                        {bottle.vintage ? `${bottle.vintage} ` : ''}
-                        {bottle.name || 'Untitled'}
-                    </Text>
+                {/* ---- Hero ---- */}
+                <View style={styles.hero}>
+                    <View style={styles.heroRow}>
+                        <WineImage
+                            path={bottle.thumb}
+                            name={bottle.name}
+                            winery={bottle.winery}
+                            type={bottle.type}
+                            width={92}
+                            height={124}
+                            radius={6}
+                        />
 
-                    {bottle.winery && <Text style={styles.winery}>{bottle.winery}</Text>}
+                        <View style={styles.heroText}>
+                            {bottle.winery ? (
+                                <Text style={[t.eyebrow, { color: c.textFaint }]} numberOfLines={1}>
+                                    {bottle.winery}
+                                </Text>
+                            ) : null}
 
-                    {/* Meta info */}
-                    <View style={styles.metaRow}>
-                        {bottle.region && (
-                            <View style={styles.metaItem}>
-                                <Ionicons name="location-outline" size={16} color={colors.textSecondary} />
-                                <Text style={styles.metaText}>{bottle.region}</Text>
+                            <Text style={styles.title}>{bottle.name || 'Untitled'}</Text>
+
+                            <View style={styles.vintageRow}>
+                                <Text style={styles.vintage}>{bottle.vintage || 'NV'}</Text>
+                                {bottle.type ? <TypeChip type={bottle.type} /> : null}
                             </View>
-                        )}
-                        {bottle.type && (
-                            <View style={styles.metaItem}>
-                                <Ionicons name="wine-outline" size={16} color={colors.textSecondary} />
-                                <Text style={styles.metaText}>{bottle.type}</Text>
-                            </View>
-                        )}
+
+                            {place ? (
+                                <Text style={[t.small, { color: c.textDim }]} numberOfLines={1}>
+                                    {place}
+                                </Text>
+                            ) : null}
+                        </View>
                     </View>
 
-                    {/* Rating & Price */}
-                    <View style={styles.statsRow}>
-                        {bottle.my_rating !== null && (
-                            <View style={styles.statCard}>
-                                <Ionicons name="star" size={24} color={colors.secondary} />
-                                <Text style={styles.statValue}>{bottle.my_rating.toFixed(1)}</Text>
-                                <Text style={styles.statLabel}>My Rating</Text>
-                            </View>
-                        )}
-                        {bottle.price_paid !== null && (
-                            <View style={styles.statCard}>
-                                <Ionicons name="pricetag-outline" size={24} color={colors.primary} />
-                                <Text style={styles.statValue}>${bottle.price_paid.toFixed(0)}</Text>
-                                <Text style={styles.statLabel}>Price Paid</Text>
-                            </View>
-                        )}
-                        {bottle.location && (
-                            <View style={styles.statCard}>
-                                <Ionicons name="grid-outline" size={24} color={colors.accent} />
-                                <Text style={styles.statValue} numberOfLines={1}>{bottle.location}</Text>
-                                <Text style={styles.statLabel}>Location</Text>
-                            </View>
-                        )}
-                    </View>
+                    {/* The reason the screen exists, given top billing. */}
+                    <MaturityBar
+                        drinkFrom={drinkFrom}
+                        drinkTo={drinkTo}
+                        variant="full"
+                        style={{ marginTop: space.lg }}
+                    />
+                </View>
 
-                    {/* Grapes */}
-                    {bottle.grapes && (
-                        <View style={styles.section}>
-                            <Text style={styles.sectionTitle}>Grapes</Text>
-                            <Text style={styles.sectionText}>{bottle.grapes}</Text>
+                {/* ---- Stats ---- */}
+                <Section>
+                    <StatRow>
+                        {bottle.my_rating != null ? (
+                            <StatBlock value={bottle.my_rating.toFixed(1)} label="My rating" />
+                        ) : null}
+                        {bottle.price_paid != null ? (
+                            <StatBlock value={`$${bottle.price_paid.toFixed(0)}`} label="Paid" />
+                        ) : null}
+                        {bottle.quantity && bottle.quantity > 1 ? (
+                            <StatBlock value={`×${bottle.quantity}`} label="On hand" />
+                        ) : null}
+                        {/* Tappable — this is the entry point for structured locations.
+                            Untagged bottles show "Set" in the accent colour so the
+                            empty state is an invitation rather than a blank. */}
+                        <StatBlock
+                            value={locationCode ?? 'Set'}
+                            label="Location"
+                            tint={locationCode ? undefined : c.accent}
+                            onPress={() => setPickerOpen(true)}
+                        />
+                    </StatRow>
+                </Section>
+
+                {/* ---- Details ---- */}
+                {bottle.grapes ? (
+                    <Section label="Grapes">
+                        <Text style={[t.body, { color: c.text }]}>{bottle.grapes}</Text>
+                    </Section>
+                ) : null}
+
+                {bottle.my_review ? (
+                    <Section label="My notes">
+                        <Card>
+                            <Text style={[t.body, { color: c.text }]}>{bottle.my_review}</Text>
+                        </Card>
+                    </Section>
+                ) : null}
+
+                {/* ---- AI insights ---- */}
+                {bottle.ai_insights ? (
+                    <Section>
+                        <View style={styles.aiHeader}>
+                            <Ionicons name="sparkles-outline" size={14} color={c.accent} />
+                            <SectionLabel style={{ marginBottom: 0, color: c.accent }}>
+                                Cellar notes
+                            </SectionLabel>
                         </View>
-                    )}
 
-                    {/* My Review */}
-                    {bottle.my_review && (
-                        <View style={styles.section}>
-                            <Text style={styles.sectionTitle}>My Notes</Text>
-                            <Text style={styles.sectionText}>{bottle.my_review}</Text>
-                        </View>
-                    )}
-
-                    {/* AI Insights */}
-                    {bottle.ai_insights && (
-                        <View style={styles.aiSection}>
-                            <View style={styles.aiHeader}>
-                                <Ionicons name="sparkles" size={20} color={colors.secondary} />
-                                <Text style={styles.aiTitle}>AI Insights</Text>
-                            </View>
-
-                            {bottle.ai_insights.notes_md && (
-                                <View style={styles.aiBlock}>
-                                    <Text style={styles.aiBlockTitle}>Tasting Notes</Text>
-                                    <Text style={styles.aiBlockText}>{bottle.ai_insights.notes_md}</Text>
+                        <Card style={{ gap: space.lg }}>
+                            {bottle.ai_insights.notes_md ? (
+                                <View style={{ gap: 6 }}>
+                                    <Text style={[t.eyebrow, { color: c.textFaint }]}>Tasting</Text>
+                                    <Text style={[t.body, { color: c.text }]}>{bottle.ai_insights.notes_md}</Text>
                                 </View>
-                            )}
+                            ) : null}
 
-                            {bottle.ai_insights.pairings && bottle.ai_insights.pairings.length > 0 && (
-                                <View style={styles.aiBlock}>
-                                    <Text style={styles.aiBlockTitle}>Food Pairings</Text>
-                                    <View style={styles.pairingsRow}>
-                                        {bottle.ai_insights.pairings.map((pairing, index) => (
-                                            <View key={index} style={styles.pairingTag}>
-                                                <Text style={styles.pairingText}>{pairing}</Text>
-                                            </View>
+                            {bottle.ai_insights.pairings?.length ? (
+                                <View style={{ gap: space.sm }}>
+                                    <Text style={[t.eyebrow, { color: c.textFaint }]}>Pairs with</Text>
+                                    <View style={styles.chipWrap}>
+                                        {bottle.ai_insights.pairings.map((p, i) => (
+                                            <Chip key={i} small label={p} />
                                         ))}
                                     </View>
                                 </View>
-                            )}
+                            ) : null}
 
-                            {(bottle.ai_insights.drink_from || bottle.ai_insights.drink_to) && (
-                                <View style={styles.aiBlock}>
-                                    <Text style={styles.aiBlockTitle}>Drink Window</Text>
-                                    <Text style={styles.aiBlockText}>
-                                        {bottle.ai_insights.drink_from || 'Now'} - {bottle.ai_insights.drink_to || 'Soon'}
+                            {drinkFrom || drinkTo ? (
+                                <View style={{ gap: 6 }}>
+                                    <Text style={[t.eyebrow, { color: c.textFaint }]}>Drink window</Text>
+                                    <Text style={[t.dataLarge, { color: c.text }]}>
+                                        {formatYear(drinkFrom) ?? 'Now'} — {formatYear(drinkTo) ?? 'onward'}
+                                    </Text>
+                                    <Text style={[t.small, { color: theme.maturity[state].color }]}>
+                                        {theme.maturity[state].label}
                                     </Text>
                                 </View>
-                            )}
-                        </View>
-                    )}
-                </View>
+                            ) : null}
+                        </Card>
+                    </Section>
+                ) : null}
             </ScrollView>
 
-            {/* Action buttons */}
-            <View style={styles.actionBar}>
-                <TouchableOpacity style={styles.actionButton} onPress={handleEdit}>
-                    <Ionicons name="pencil-outline" size={22} color={colors.primary} />
-                    <Text style={styles.actionButtonText}>Edit</Text>
-                </TouchableOpacity>
+            {/* ---- Action bar ---- */}
+            <ActionBar>
+                <ActionButton icon="pencil-outline" label="Edit" onPress={handleEdit} />
+                <ActionButton
+                    icon={bottle.past ? 'refresh-outline' : 'checkmark-circle-outline'}
+                    label={bottle.past ? 'Restore' : 'Consumed'}
+                    onPress={handleTogglePast}
+                    tint={c.accent}
+                    loading={togglePastMutation.isPending}
+                />
+                <ActionButton
+                    icon="trash-outline"
+                    label="Delete"
+                    onPress={handleDelete}
+                    tint={c.danger}
+                />
+            </ActionBar>
 
-                <TouchableOpacity style={styles.actionButton} onPress={handleTogglePast}>
-                    <Ionicons
-                        name={bottle.past ? 'refresh-outline' : 'checkmark-circle-outline'}
-                        size={22}
-                        color={colors.accent}
-                    />
-                    <Text style={styles.actionButtonText}>
-                        {bottle.past ? 'Restore' : 'Consumed'}
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity style={styles.actionButton} onPress={handleDelete}>
-                    <Ionicons name="trash-outline" size={22} color={colors.error} />
-                    <Text style={[styles.actionButtonText, { color: colors.error }]}>Delete</Text>
-                </TouchableOpacity>
-            </View>
-        </SafeAreaView>
+            <LocationPicker
+                visible={pickerOpen}
+                onClose={() => setPickerOpen(false)}
+                bottleId={bottleId}
+                bottleLabel={[bottle.vintage, bottle.name].filter(Boolean).join(' ')}
+                initial={{
+                    zone: bottle.loc_zone,
+                    rack: bottle.loc_rack,
+                    shelf: bottle.loc_shelf,
+                    bin: bottle.loc_bin,
+                }}
+            />
+        </Screen>
     );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.background,
-    },
-    loadingContainer: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    errorContainer: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    errorText: {
-        fontSize: fontSize.lg,
-        color: colors.error,
-        marginBottom: spacing.md,
-    },
-    errorLink: {
-        fontSize: fontSize.md,
-        color: colors.primary,
-    },
-    scrollView: {
-        flex: 1,
-    },
-    imageContainer: {
-        height: 300,
-        position: 'relative',
-    },
-    image: {
-        width: '100%',
-        height: '100%',
-    },
-    placeholder: {
-        width: '100%',
-        height: '100%',
-        backgroundColor: colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    placeholderText: {
-        fontSize: 80,
-        opacity: 0.3,
-    },
-    backButton: {
-        position: 'absolute',
-        top: spacing.md,
-        left: spacing.md,
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: colors.overlay,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    pastBadge: {
-        position: 'absolute',
-        top: spacing.md,
-        right: spacing.md,
-        backgroundColor: colors.overlay,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        borderRadius: borderRadius.md,
-    },
-    pastBadgeText: {
-        color: colors.white,
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-    },
-    content: {
-        padding: spacing.lg,
-    },
-    title: {
-        fontSize: fontSize.xxl,
-        fontWeight: '700',
-        color: colors.text,
-        marginBottom: spacing.xs,
-    },
-    winery: {
-        fontSize: fontSize.lg,
-        color: colors.textSecondary,
-        marginBottom: spacing.md,
-    },
-    metaRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: spacing.md,
-        marginBottom: spacing.lg,
-    },
-    metaItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-    },
-    metaText: {
-        fontSize: fontSize.md,
-        color: colors.textSecondary,
-    },
-    statsRow: {
-        flexDirection: 'row',
-        gap: spacing.md,
-        marginBottom: spacing.lg,
-    },
-    statCard: {
-        flex: 1,
-        backgroundColor: colors.offWhite,
-        padding: spacing.md,
-        borderRadius: borderRadius.md,
-        alignItems: 'center',
-    },
-    statValue: {
-        fontSize: fontSize.lg,
-        fontWeight: '700',
-        color: colors.text,
-        marginTop: spacing.xs,
-    },
-    statLabel: {
-        fontSize: fontSize.xs,
-        color: colors.textMuted,
-        marginTop: 2,
-    },
-    section: {
-        marginBottom: spacing.lg,
-    },
-    sectionTitle: {
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-        color: colors.textMuted,
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-        marginBottom: spacing.sm,
-    },
-    sectionText: {
-        fontSize: fontSize.md,
-        color: colors.text,
-        lineHeight: fontSize.md * 1.5,
-    },
-    aiSection: {
-        backgroundColor: colors.offWhite,
-        borderRadius: borderRadius.lg,
-        padding: spacing.lg,
-        marginTop: spacing.md,
-    },
-    aiHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        marginBottom: spacing.md,
-    },
-    aiTitle: {
-        fontSize: fontSize.lg,
-        fontWeight: '600',
-        color: colors.text,
-    },
-    aiBlock: {
-        marginBottom: spacing.md,
-    },
-    aiBlockTitle: {
-        fontSize: fontSize.sm,
-        fontWeight: '600',
-        color: colors.textSecondary,
-        marginBottom: spacing.xs,
-    },
-    aiBlockText: {
-        fontSize: fontSize.md,
-        color: colors.text,
-        lineHeight: fontSize.md * 1.5,
-    },
-    pairingsRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: spacing.sm,
-    },
-    pairingTag: {
-        backgroundColor: colors.white,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.xs,
-        borderRadius: borderRadius.full,
-    },
-    pairingText: {
-        fontSize: fontSize.sm,
-        color: colors.text,
-    },
-    actionBar: {
-        flexDirection: 'row',
-        borderTopWidth: 1,
-        borderTopColor: colors.border,
-        backgroundColor: colors.white,
-        paddingVertical: spacing.sm,
-        paddingHorizontal: spacing.md,
-    },
-    actionButton: {
-        flex: 1,
-        alignItems: 'center',
-        paddingVertical: spacing.sm,
-    },
-    actionButtonText: {
-        fontSize: fontSize.xs,
-        color: colors.textSecondary,
-        marginTop: 2,
-    },
-});
+// ---------------------------------------------------------------------------
+
+function TypeChip({ type }: { type: string }) {
+    const accent = useTypeAccent(type);
+    return <Chip small label={type} color={accent} active />;
+}
+
+function formatYear(d?: string | null): string | null {
+    if (!d) return null;
+    const y = new Date(d).getFullYear();
+    return Number.isFinite(y) ? String(y) : String(d);
+}
+
+// ---------------------------------------------------------------------------
+
+function makeStyles({ c, t, space }: ReturnType<typeof useTheme>) {
+    return StyleSheet.create({
+        scroll: { flex: 1 },
+        navBar: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: space.lg,
+            paddingVertical: space.md,
+        },
+        hero: {
+            paddingHorizontal: space.lg,
+            paddingBottom: space.lg,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: c.border,
+        },
+        heroRow: { flexDirection: 'row', gap: space.lg },
+        heroText: { flex: 1, minWidth: 0, gap: 4, paddingTop: 2 },
+        title: {
+            ...t.display,
+            fontSize: 26,
+            lineHeight: 30,
+            color: c.text,
+        },
+        vintageRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+            marginTop: 2,
+        },
+        vintage: {
+            ...t.dataLarge,
+            color: c.textDim,
+        },
+        aiHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            marginBottom: space.sm,
+        },
+        chipWrap: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 6,
+        },
+    });
+}
+
+export default BottleDetailScreen;

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -13,14 +13,24 @@ import { WantlistScreen } from '../screens/WantlistScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { AddBottleScreen } from '../screens/AddBottleScreen';
 import { EditBottleScreen } from '../screens/EditBottleScreen';
+import DiscoverScreen from '../screens/DiscoverScreen';
+import ExpertListDetailScreen from '@/screens/ExpertListDetailScreen';
+import BrowseCategoryScreen from '@/screens/BrowseCategoryScreen';
 
 
-import { colors } from '@/theme';
+//import { colors } from '@/theme';
+import { useTheme } from '@/theme/ThemeProvider';
 import type { RootStackParamList, MainTabParamList } from '@/types';
+import { NotificationSettingsScreen } from "@screens/NotificationSettingsScreen";
+import { RestaurantModeScreen } from "@screens/RestaurantModeScreen";
 
+//type Styles = ReturnType<typeof makeStyles>;
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
+const theme = useTheme();
+const { c } = theme;
+//const styles = useMemo(() => makeStyles(theme), [theme]);
 // Bottom tab navigator for main app
 function MainTabs() {
     return (
@@ -39,6 +49,9 @@ function MainTabs() {
                         case 'Discover':
                             iconName = focused ? 'compass' : 'compass-outline';
                             break;
+                        case 'Restaurant':
+                            iconName = focused ? 'restaurant' : 'restaurant-outline';
+                            break;
                         case 'Profile':
                             iconName = focused ? 'person' : 'person-outline';
                             break;
@@ -46,11 +59,11 @@ function MainTabs() {
 
                     return <Ionicons name={iconName} size={size} color={color} />;
                 },
-                tabBarActiveTintColor: colors.primary,
-                tabBarInactiveTintColor: colors.gray,
+                tabBarActiveTintColor: c.accent,
+                tabBarInactiveTintColor: c.textDim,
                 tabBarStyle: {
-                    backgroundColor: colors.white,
-                    borderTopColor: colors.border,
+                    backgroundColor: c.bg,
+                    borderTopColor: c.border,
                 },
                 headerShown: false,
             })}
@@ -59,22 +72,15 @@ function MainTabs() {
             <Tab.Screen name="Wantlist" component={WantlistScreen} />
             <Tab.Screen
                 name="Discover"
-                component={DiscoverPlaceholder}
+                component={DiscoverScreen}
                 options={{ tabBarLabel: 'Discover' }}
             />
+            <Tab.Screen name="Restaurant" component={RestaurantModeScreen} />
             <Tab.Screen name="Profile" component={ProfileScreen} />
         </Tab.Navigator>
     );
 }
 
-// Placeholder for Discover tab (to be implemented)
-function DiscoverPlaceholder() {
-    return (
-        <View style={styles.placeholder}>
-            <Ionicons name="compass-outline" size={64} color={colors.gray} />
-        </View>
-    );
-}
 
 // Main navigation container
 export function Navigation() {
@@ -83,7 +89,7 @@ export function Navigation() {
     if (isLoading) {
         return (
             <View style={styles.loading}>
-                <ActivityIndicator size="large" color={colors.primary} />
+                <ActivityIndicator size="large" color={c.accent} />
             </View>
         );
     }
@@ -110,6 +116,33 @@ export function Navigation() {
                             component={EditBottleScreen}
                             options={{ animation: 'slide_from_bottom', presentation: 'modal'}}
                         />
+                        <Stack.Screen
+                            name="ExpertListDetail"
+                            component={ExpertListDetailScreen}
+                            options={{animation: 'slide_from_right',
+                            headerShown: true,
+                            headerBackTitleVisible: false,
+                            headerTintColor: c.accent,
+                            headerStyle: { backgroundColor: c.bg },
+                            }}
+                        />
+                        <Stack.Screen
+                            name="BrowseCategory"
+                            component={BrowseCategoryScreen}
+                            options={{
+                                animation: 'slide_from_right',
+                                headerShown: true,
+                                headerBackTitleVisible: false,
+                                headerTintColor: c.accent,
+                                headerStyle: { backgroundColor: c.bg },
+                            }}
+                        />
+                        <Stack.Screen
+                            name="NotificationSettings"
+                            component={NotificationSettingsScreen}
+                            options={{ title: 'Notifications' }}
+                        />
+
                     </>
                 ) : (
                     // Auth screens
@@ -121,16 +154,19 @@ export function Navigation() {
 }
 
 const styles = StyleSheet.create({
-    loading: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.background,
-    },
-    placeholder: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.background,
-    },
-});
+//function makeStyles({ c }: ReturnType<typeof useTheme>) {
+//    return StyleSheet.create({
+        loading: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.bg,
+        },
+
+        placeholder: {
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.bg,
+        },
+    });

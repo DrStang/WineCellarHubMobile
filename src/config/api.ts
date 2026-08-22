@@ -35,6 +35,10 @@ export const API_CONFIG = {
 
         // Wantlist
         WANTLIST: '/api/v2/wantlist.php',
+
+        DEVICES: '/api/v2/devices.php',
+        LOCATION: '/api/v2/location.php',
+        RESTAURANT: '/api/v2/restaurant.php',
     },
 } as const;
 export function getImageUrl(path: string | null | undefined): string | null {
